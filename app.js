@@ -1314,6 +1314,8 @@ function printReceipt(r){
 .top{text-align:center;padding-bottom:16px;border-bottom:1.5px solid #111}
 .top h1{font:400 30px/1 Georgia,'Times New Roman',serif;letter-spacing:.14em;margin:0}.top p{font:italic 13px Georgia,serif;color:#555;margin:6px 0 0}
 .meta{display:flex;justify-content:space-between;align-items:flex-end;margin:18px 0 6px}.meta h2{font-size:15px;letter-spacing:.06em;margin:0}.meta .r{text-align:right;color:#555;font-size:11.5px}
+.addr{margin-top:8px;font-size:11.5px;letter-spacing:.08em;color:#333}
+.issuer{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px;padding:12px 14px;background:#f6f6f3;border:1px solid #ddd}
 .nf{font-style:italic;color:#666;font-size:11px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px;margin:20px 0;padding:16px 0;border-top:1px solid #ccc;border-bottom:1px solid #ccc}
 .k{display:block;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:#666;margin-bottom:3px}.v{font-size:14px;font-weight:600}.s{color:#555;font-size:11.5px}
@@ -1325,8 +1327,9 @@ td{padding:9px 0;border-bottom:1px solid #e3e3e3}.num{text-align:right;white-spa
 .foot{margin-top:40px;text-align:center;font-size:11px;color:#555}.foot i{display:block;font:italic 13px Georgia,serif;color:#111;margin-bottom:14px}
 .print{display:block;margin:20px auto 0;padding:10px 22px;border:1px solid #111;background:#fff;font:600 13px Helvetica,Arial;cursor:pointer}@media print{.print{display:none}.sheet{margin:0}}
 </style></head><body><div class="sheet">
-<div class="top"><h1>VILLA IL FANALE</h1><p>Loft Serrano · Alpa Corral, Córdoba</p></div>
+<div class="top"><h1>VILLA IL FANALE</h1><p>Loft Serrano</p><div class="addr">Los Ligustros 49 · Alpa Corral · Córdoba · Argentina</div></div>
 <div class="meta"><div><h2>COMPROBANTE DE RESERVA</h2><div class="nf">Documento no válido como factura</div></div><div class="r">${r.bookingRef?`Reserva Booking.com N° ${esc(r.bookingRef)}<br>`:''}Comprobante ${esc(r.receipt)}<br>Emitido: ${new Intl.DateTimeFormat('es-AR').format(new Date())}</div></div>
+<div class="issuer"><div><span class="k">Establecimiento</span><span class="v">Villa il Fanale – Loft Serrano</span><div class="s">Los Ligustros 49, Alpa Corral, Córdoba, Argentina</div></div><div><span class="k">Responsable</span><span class="v">${esc(owner)}</span><div class="s">Tel. ${esc(phone)} · villailfanale@gmail.com</div></div></div>
 <div class="grid">
 <div><span class="k">Huésped titular</span><span class="v">${esc(r.guest)}</span>${r.phone?`<div class="s">${esc(r.phone)}</div>`:''}</div>
 <div><span class="k">Huéspedes</span><span class="v">${r.guests} persona${Number(r.guests)===1?'':'s'}</span></div>
@@ -1346,8 +1349,8 @@ ${cur==='USD'&&r.arsEquivalent&&!isBk?`<div><span>Equivalente en pesos argentino
 ${cur==='USD'&&rate?`<div class="s"><span>Tipo de cambio${r.channel==='Booking.com'?' según Booking.com al reservar':' de referencia'}</span><span>US$ 1 = $ ${new Intl.NumberFormat('es-AR',{maximumFractionDigits:2}).format(rate)}</span></div>`:''}
 ${Number(r.guarantee)>0?`<div><span>Depósito de garantía (reintegrable al check-out)</span><span>${money(r.guarantee, cur)}</span></div>`:''}
 </div>
-<div class="note">${bkCols?'Importes en dólares. El equivalente en pesos es aproximado y corresponde al tipo de cambio que mostró Booking.com al momento de la reserva. ':cur==='USD'?'El pago en el ingreso se realiza al valor del dólar del día. ':''}Gracias por respetar las normas de la casa.</div>
-<div class="foot"><i>¡Gracias por elegirnos! Que disfruten la tranquilidad serrana.</i>${esc(owner)} · ${esc(phone)} · Instagram @villailfanale</div>
+${bkCols?'<div class="note">Importes en dólares. El equivalente en pesos es aproximado y corresponde al tipo de cambio que mostró Booking.com al momento de la reserva.</div>':cur==='USD'?'<div class="note">El pago en el ingreso se realiza al valor del dólar del día.</div>':''}
+<div class="foot"><i>¡Gracias por elegirnos! Que disfruten la tranquilidad serrana.</i>Villa il Fanale – Loft Serrano · Los Ligustros 49, Alpa Corral, Córdoba · Tel. ${esc(phone)} · villailfanale@gmail.com · Instagram @villailfanale</div>
 <button class="print" onclick="window.print()">Imprimir</button>
 </div><script>setTimeout(()=>window.print(),350)<\/script></body></html>`;
   const w=window.open('','_blank'); if(!w) return toast('Permití las ventanas emergentes para ver el comprobante');
