@@ -1077,6 +1077,8 @@ function openReservationModal(lead=null, existing=null) {
   form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=(data.channel==='Booking.com'&&data.currency==='USD'&&data.tax!==''&&data.tax!=null)?Number(data.tax):''; delete data.depositConfirmed;
     if(data.paid>data.total) return toast('El pago recibido no puede superar el total');
     if(existing){
+      existing=state.reservations.find(x=>x.id===existing.id)||existing;
+      if(!state.reservations.includes(existing)) state.reservations.push(existing);
       const oldPaid=Number(existing.paid||0), delta=data.paid-oldPaid;
       Object.assign(existing,data,{id:existing.id,receipt:existing.receipt,created:existing.created,status:existing.status});
       state.movements.filter(m=>m.reservationId===existing.id).forEach(m=>{ m.currency=data.currency; });
@@ -1575,10 +1577,12 @@ const Memory = (() => {
 })();
 
 const Cloud = (() => {
-  const BRANCH = 'datos', PATH = 'estado.enc', PASS_KEY = 'villa-il-fanale-clave-respaldo';
+  const BRANCH = 'datos', PATH = 'estado.enc', PASS_KEY = 'villa-il-fanale-clave-respaldo', BASE_KEY = 'villa-il-fanale-nube-base';
   let hydrated = false, dirty = false, status = 'off', pushTimer = null, busy = false, pendingPush = false, lastSha = null;
   const token = () => sessionStorage.getItem(ADMIN_SESSION_KEY);
   const pass = () => { try { return localStorage.getItem(PASS_KEY) || ''; } catch { return ''; } };
+  const getBase = () => { try { return Number(localStorage.getItem(BASE_KEY) || 0); } catch { return 0; } };
+  const setBase = value => { try { localStorage.setItem(BASE_KEY, String(Number(value) || 0)); } catch {} };
   const available = () => !!token();
   const enabled = () => available() && !!pass();
   const endpoint = () => `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${PATH}`;
@@ -1615,11 +1619,13 @@ const Cloud = (() => {
   }
   async function writeRemote(secret) {
     if (!hydrated) throw new Error('Primero descargá el respaldo');
+    const stamp = state.meta?.updatedAt || Date.now();
     const body = { message: `Respaldo de datos ${new Date().toISOString()}`, content: textToBase64(await encrypt(state, secret)), branch: BRANCH, ...(lastSha ? { sha: lastSha } : {}) };
     const response = await fetchWithTimeout(endpoint(), { method: 'PUT', headers: { ...githubHeaders(token()), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, GITHUB_WRITE_TIMEOUT_MS);
     if (response.status === 409 || response.status === 422) throw new Error('La nube cambió; sincronizá antes de guardar.');
     if (!response.ok) throw new Error(await githubErrorMessage(response, 'No se pudo guardar la copia en la nube.'));
     lastSha = (await response.json()).content?.sha || null;
+    setBase(stamp);
   }
   function setStatus(next) { status = next; renderStatus(); }
   function renderStatus() {
@@ -1655,10 +1661,15 @@ const Cloud = (() => {
     try {
       const remote = await readRemote();
       if (!remote) throw new Error('No se encontró el respaldo existente');
+      const localUpdated = Number(state.meta?.updatedAt || 0), remoteUpdated = Number(remote.updatedAt || 0), base = getBase();
+      const localChanged = base > 0 && localUpdated > base, remoteChanged = remoteUpdated > base;
+      if (localChanged && !remoteChanged) { hydrated = true; dirty = true; busy = false; await push(); if (manual) toast('Tus cambios de este dispositivo se subieron a la nube'); return; }
       const data = await decrypt(remote, pass());
+      if (localChanged) { try { await Memory.snapshot(state, 'Cambios de este dispositivo antes de traer la nube'); } catch {} }
       const photos = state.photoLibrary;
       state = normalizeState(data); state.photoLibrary = photos || [];
       saveState('', { keepTimestamp: true, skipCloud: true });
+      setBase(remoteUpdated);
       hydrated = true; Availability.schedule(); render(); setStatus('saved');
       if (manual) toast('Datos actualizados desde la nube');
     } catch (error) {
@@ -1703,6 +1714,7 @@ const Cloud = (() => {
             await Memory.snapshot(state, 'Antes de conectar con la nube');
             const photos = state.photoLibrary; state = normalizeState(data); state.photoLibrary = photos || [];
             saveState('', { keepTimestamp: true, skipCloud: true });
+            setBase(remote.updatedAt);
           }
         } else {
           throw new Error('No se encontró el respaldo existente');
@@ -1717,7 +1729,7 @@ const Cloud = (() => {
   }
   function forgetDevice() {
     hydrated = false; dirty = false; clearTimeout(pushTimer);
-    try { localStorage.removeItem(PASS_KEY); } catch {}
+    try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(BASE_KEY); } catch {}
     setStatus('off'); render(); toast('Este dispositivo dejó de sincronizar. Tus datos siguen acá.');
   }
   function banner() {

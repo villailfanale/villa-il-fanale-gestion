@@ -1,4 +1,4 @@
-const CACHE = 'villa-il-fanale-v27';
+const CACHE = 'villa-il-fanale-v28';
 const CORE = [
   './', './index.html', './styles.css', './app.js', './manifest.json',
   './assets/icon-192.png', './assets/icon-512.png', './assets/farol.png', './assets/farol-claro.png', './assets/farol-verde.png',
