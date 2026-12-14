@@ -218,7 +218,7 @@ h3 { font-size: 16px; margin-bottom: 6px; }
 input, textarea, select { width: 100%; border: 1px solid #d9dcd4; border-radius: 11px; padding: 11px 12px; background: white; color: var(--ink); outline: none; }
 input:focus, textarea:focus, select:focus { border-color: var(--pine); box-shadow: 0 0 0 3px rgba(36,79,58,.1); }
 textarea { min-height: 95px; resize: vertical; }
-.form-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
+.form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
 .quote-box { padding: 17px; margin-top: 16px; background: var(--sage); border-radius: 14px; }
 .quote-box strong { color: var(--pine); font-size: 22px; }
 .cancelled-banner { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 20px; padding: 14px 16px; color: #7e3d27; background: #f1dcd2; border-radius: 13px; }
