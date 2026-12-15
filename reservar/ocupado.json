@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-15T14:58:54.812Z",
+  "updatedAt": "2026-12-15T15:01:51.991Z",
   "ranges": [
     {
       "id": "mxn9ppdzu8ihq",
@@ -48,6 +48,12 @@
       "start": "2027-02-15",
       "end": "2027-03-03",
       "source": "Directa"
+    },
+    {
+      "id": "mxotxxzoco38y",
+      "start": "2027-03-04",
+      "end": "2027-04-07",
+      "source": "Airbnb"
     }
   ]
 }
