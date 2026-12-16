@@ -14,6 +14,15 @@ const money = (value, currency = 'ARS') => currency === 'USD'
   : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Number(value) || 0);
 const CHANNELS = ['Booking.com','WhatsApp','Airbnb','Instagram','Facebook','Página web','Calendario importado'];
 const rCur = r => (r && r.currency === 'USD') ? 'USD' : 'ARS';
+// Reservas de Booking en dólares: el total es lo que paga el huésped y ya incluye el impuesto municipal.
+// Booking cobra ese impuesto como 10 % de la tarifa, así que dentro del total es total ÷ 11 (ej.: 145,20 = 132 + 13,20).
+const isBookingUsd = r => !!r && r.channel === 'Booking.com' && rCur(r) === 'USD';
+const cents = v => Math.round(Number(v || 0) * 100) / 100;
+function bookingSplit(total, taxOverride) {
+  const t = Number(total || 0);
+  const tax = (taxOverride !== '' && taxOverride != null && !Number.isNaN(Number(taxOverride))) ? cents(taxOverride) : cents(t / 11);
+  return { total: t, tax, rate: cents(t - tax) };
+}
 const dateLabel = value => value ? new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`)) : 'Sin fecha';
 const tvDate = value => value ? new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)).replace(/\./g,'') : '';
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
@@ -123,6 +132,22 @@ function normalizeState(saved) {
     ['Iglesia de Alpa Corral','Brasería El Alto','Museo Regional','Restaurante El Viejo Correo'].forEach((v, i) => { next.publicContent[`near${i+1}`] ??= v; });
     next.meta.contentFix2 = true;
   }
+  // Antes, en Booking se cargaba la tarifa sin el impuesto y el 10 % se sumaba aparte.
+  // Ahora el total es lo que paga el huésped: a las reservas viejas se les suma una sola vez el impuesto que ya tenían.
+  (next.reservations || []).forEach(r => {
+    if (!r || r.taxIncluded) return;
+    if (isBookingUsd(r)) {
+      const oldTotal = Number(r.total || 0);
+      const oldTax = (r.tax !== '' && r.tax != null) ? Number(r.tax) : cents(oldTotal * 0.1);
+      const newTotal = cents(oldTotal + oldTax);
+      const ars = Number(r.arsEquivalent || 0);
+      if (!Number(r.exchangeRate) && ars && oldTotal) r.exchangeRate = cents(ars / oldTotal);
+      if (ars && Number(r.exchangeRate)) r.arsEquivalent = Math.round(newTotal * Number(r.exchangeRate));
+      r.total = newTotal;
+      if (r.tax !== '' && r.tax != null) r.tax = cents(oldTax);
+    }
+    r.taxIncluded = true;
+  });
   return next;
 }
 function saveState(message, options = {}) {
@@ -1046,8 +1071,8 @@ function openReservationModal(lead=null, existing=null) {
     ${field('Cantidad de personas','guests','number','Máximo 5',true,'1','5',source.guests||'')}${selectField('Origen','channel',CHANNELS,null,source.channel||'Booking.com')}
     <label class="field booking-only"><span>N° de reserva de Booking</span><input name="bookingRef" type="text" placeholder="Ej.: 6634934028" value="${esc(existing?.bookingRef||'')}"></label>
     ${selectField('Moneda','currency',['USD','ARS'],['Dólares (US$)','Pesos ($)'],existing ? rCur(existing) : 'USD')}
-    <label class="field"><span>Precio total acordado</span><input name="total" type="number" step="any" min="0" placeholder="Importe total" required value="${esc(existing?.total ?? suggestedTotal)}"></label>
-    <label class="field booking-only usd-only"><span>Impuesto de Booking en US$ (vacío = 10%)</span><input name="tax" type="number" step="any" min="0" placeholder="Ej.: 11" value="${esc(existing?.tax ?? '')}"></label>
+    <label class="field"><span>Precio total acordado<span class="booking-only usd-only"> (lo que paga el huésped, con impuesto)</span></span><input name="total" type="number" step="any" min="0" placeholder="Importe total" required value="${esc(existing?.total ?? suggestedTotal)}"><small class="booking-only usd-only muted" id="tax-breakdown"></small></label>
+    <label class="field booking-only usd-only"><span>Impuesto incluido en US$ (vacío = se calcula solo)</span><input name="tax" type="number" step="any" min="0" placeholder="Ej.: 13,20" value="${esc(existing?.tax ?? '')}"></label>
     <label class="field"><span>Seña / pago recibido</span><input name="paid" type="number" step="any" min="0" placeholder="0 si se cobra todo al ingresar" value="${esc(existing?.paid ?? '')}"></label>
     <label class="field usd-only"><span>Tipo de cambio (opcional)</span><input name="exchangeRate" type="number" step="any" min="0" placeholder="Ej.: 1522,73" value="${esc(existing?.exchangeRate||'')}"></label>
     <label class="field usd-only"><span>Equivalente en pesos (opcional)</span><input name="arsEquivalent" type="number" step="any" min="0" placeholder="Ej.: 201000" value="${esc(existing?.arsEquivalent||'')}"></label>
@@ -1063,9 +1088,18 @@ function openReservationModal(lead=null, existing=null) {
     form.classList.toggle('is-usd', form.elements.currency.value === 'USD');
     form.classList.toggle('is-booking', form.elements.channel.value === 'Booking.com');
   };
+  const showBreakdown = () => {
+    const box = form.querySelector('#tax-breakdown'); if (!box) return;
+    const t = Number(form.elements.total.value || 0);
+    if (!t) { box.textContent = ''; return; }
+    const sp = bookingSplit(t, form.elements.tax.value);
+    box.textContent = `Tarifa ${money(sp.rate,'USD')} + impuesto municipal ${money(sp.tax,'USD')} = ${money(sp.total,'USD')}`;
+  };
   form.elements.currency.addEventListener('change', syncFormVisibility);
   form.elements.channel.addEventListener('change', syncFormVisibility);
-  syncFormVisibility();
+  form.elements.total.addEventListener('input', showBreakdown);
+  form.elements.tax.addEventListener('input', showBreakdown);
+  syncFormVisibility(); showBreakdown();
   const linkRate = source => {
     const total = Number(form.elements.total.value || 0), rate = Number(form.elements.exchangeRate.value || 0), ars = Number(form.elements.arsEquivalent.value || 0);
     if (source === 'ars' && total && ars) form.elements.exchangeRate.value = Math.round(ars / total * 100) / 100;
@@ -1074,7 +1108,8 @@ function openReservationModal(lead=null, existing=null) {
   form.elements.arsEquivalent.addEventListener('input', () => linkRate('ars'));
   form.elements.exchangeRate.addEventListener('input', () => linkRate('rate'));
   form.elements.total.addEventListener('input', () => linkRate('total'));
-  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=(data.channel==='Booking.com'&&data.currency==='USD'&&data.tax!==''&&data.tax!=null)?Number(data.tax):''; delete data.depositConfirmed;
+  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=(data.channel==='Booking.com'&&data.currency==='USD'&&data.tax!==''&&data.tax!=null)?Number(data.tax):''; data.taxIncluded=true; delete data.depositConfirmed;
+    if(data.tax!==''&&data.tax>=data.total) return toast('El impuesto tiene que ser menor que el total que paga el huésped');
     if(data.paid>data.total) return toast('El pago recibido no puede superar el total');
     if(existing){
       existing=state.reservations.find(x=>x.id===existing.id)||existing;
@@ -1294,10 +1329,11 @@ function assistantReply(text){
 
 function printReceipt(r){
   const cur = rCur(r);
-  const isBk = r.channel === 'Booking.com' && cur === 'USD';
-  const subtotal = Number(r.total);
-  const tax = isBk ? (r.tax !== '' && r.tax != null ? Number(r.tax) : Math.round(subtotal * 10) / 100) : 0;
-  const grand = subtotal + tax;
+  const isBk = isBookingUsd(r);
+  const split = isBk ? bookingSplit(r.total, r.tax) : { total: Number(r.total), tax: 0, rate: Number(r.total) };
+  const subtotal = split.rate;
+  const tax = split.tax;
+  const grand = split.total;
   const balance = grand - Number(r.paid || 0);
   const nightly = r.nights ? subtotal / r.nights : subtotal;
   const longDate = v => new Intl.DateTimeFormat('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(`${v}T12:00:00`));
