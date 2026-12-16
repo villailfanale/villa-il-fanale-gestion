@@ -10,7 +10,7 @@ const GITHUB_WRITE_TIMEOUT_MS = 60000;
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const money = (value, currency = 'ARS') => currency === 'USD'
-  ? `US$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(value) || 0)}`
+  ? `US$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: Number.isInteger(Math.round((Number(value) || 0) * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 }).format(Number(value) || 0)}`
   : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Number(value) || 0);
 const CHANNELS = ['Booking.com','WhatsApp','Airbnb','Instagram','Facebook','Página web','Calendario importado'];
 const rCur = r => (r && r.currency === 'USD') ? 'USD' : 'ARS';
@@ -18,10 +18,11 @@ const rCur = r => (r && r.currency === 'USD') ? 'USD' : 'ARS';
 // Booking cobra ese impuesto como 10 % de la tarifa, así que dentro del total es total ÷ 11 (ej.: 145,20 = 132 + 13,20).
 const isBookingUsd = r => !!r && r.channel === 'Booking.com' && rCur(r) === 'USD';
 const cents = v => Math.round(Number(v || 0) * 100) / 100;
-function bookingSplit(total, taxOverride) {
-  const t = Number(total || 0);
-  const tax = (taxOverride !== '' && taxOverride != null && !Number.isNaN(Number(taxOverride))) ? cents(taxOverride) : cents(t / 11);
-  return { total: t, tax, rate: cents(t - tax) };
+// El desglose sale siempre del total: tarifa = total ÷ 1,1 e impuesto = el resto.
+function bookingSplit(total) {
+  const t = cents(total);
+  const rate = cents(t / 1.1);
+  return { total: t, tax: cents(t - rate), rate };
 }
 const dateLabel = value => value ? new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`)) : 'Sin fecha';
 const tvDate = value => value ? new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)).replace(/\./g,'') : '';
@@ -144,7 +145,7 @@ function normalizeState(saved) {
       if (!Number(r.exchangeRate) && ars && oldTotal) r.exchangeRate = cents(ars / oldTotal);
       if (ars && Number(r.exchangeRate)) r.arsEquivalent = Math.round(newTotal * Number(r.exchangeRate));
       r.total = newTotal;
-      if (r.tax !== '' && r.tax != null) r.tax = cents(oldTax);
+      r.tax = '';
     }
     r.taxIncluded = true;
   });
@@ -1072,7 +1073,6 @@ function openReservationModal(lead=null, existing=null) {
     <label class="field booking-only"><span>N° de reserva de Booking</span><input name="bookingRef" type="text" placeholder="Ej.: 6634934028" value="${esc(existing?.bookingRef||'')}"></label>
     ${selectField('Moneda','currency',['USD','ARS'],['Dólares (US$)','Pesos ($)'],existing ? rCur(existing) : 'USD')}
     <label class="field"><span>Precio total acordado<span class="booking-only usd-only"> (lo que paga el huésped, con impuesto)</span></span><input name="total" type="number" step="any" min="0" placeholder="Importe total" required value="${esc(existing?.total ?? suggestedTotal)}"><small class="booking-only usd-only muted" id="tax-breakdown"></small></label>
-    <label class="field booking-only usd-only"><span>Impuesto incluido en US$ (vacío = se calcula solo)</span><input name="tax" type="number" step="any" min="0" placeholder="Ej.: 13,20" value="${esc(existing?.tax ?? '')}"></label>
     <label class="field"><span>Seña / pago recibido</span><input name="paid" type="number" step="any" min="0" placeholder="0 si se cobra todo al ingresar" value="${esc(existing?.paid ?? '')}"></label>
     <label class="field usd-only"><span>Tipo de cambio (opcional)</span><input name="exchangeRate" type="number" step="any" min="0" placeholder="Ej.: 1522,73" value="${esc(existing?.exchangeRate||'')}"></label>
     <label class="field usd-only"><span>Equivalente en pesos (opcional)</span><input name="arsEquivalent" type="number" step="any" min="0" placeholder="Ej.: 201000" value="${esc(existing?.arsEquivalent||'')}"></label>
@@ -1092,13 +1092,12 @@ function openReservationModal(lead=null, existing=null) {
     const box = form.querySelector('#tax-breakdown'); if (!box) return;
     const t = Number(form.elements.total.value || 0);
     if (!t) { box.textContent = ''; return; }
-    const sp = bookingSplit(t, form.elements.tax.value);
+    const sp = bookingSplit(t);
     box.textContent = `Tarifa ${money(sp.rate,'USD')} + impuesto municipal ${money(sp.tax,'USD')} = ${money(sp.total,'USD')}`;
   };
   form.elements.currency.addEventListener('change', syncFormVisibility);
   form.elements.channel.addEventListener('change', syncFormVisibility);
   form.elements.total.addEventListener('input', showBreakdown);
-  form.elements.tax.addEventListener('input', showBreakdown);
   syncFormVisibility(); showBreakdown();
   const linkRate = source => {
     const total = Number(form.elements.total.value || 0), rate = Number(form.elements.exchangeRate.value || 0), ars = Number(form.elements.arsEquivalent.value || 0);
@@ -1108,8 +1107,7 @@ function openReservationModal(lead=null, existing=null) {
   form.elements.arsEquivalent.addEventListener('input', () => linkRate('ars'));
   form.elements.exchangeRate.addEventListener('input', () => linkRate('rate'));
   form.elements.total.addEventListener('input', () => linkRate('total'));
-  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=(data.channel==='Booking.com'&&data.currency==='USD'&&data.tax!==''&&data.tax!=null)?Number(data.tax):''; data.taxIncluded=true; delete data.depositConfirmed;
-    if(data.tax!==''&&data.tax>=data.total) return toast('El impuesto tiene que ser menor que el total que paga el huésped');
+  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=''; data.taxIncluded=true; delete data.depositConfirmed;
     if(data.paid>data.total) return toast('El pago recibido no puede superar el total');
     if(existing){
       existing=state.reservations.find(x=>x.id===existing.id)||existing;
@@ -1162,7 +1160,7 @@ function quitarDeTv(){
 
 function openReservationDetails(id) {
   const r=state.reservations.find(x=>x.id===id); if(!r)return; const cancelled=r.status==='cancelled'; const balance=cancelled?0:Number(r.total)-Number(r.paid||0);
-  openModal(`Reserva de ${esc(r.guest)}`, `${cancelled?'<div class="cancelled-banner"><b>Reserva cancelada</b><span>Las fechas fueron liberadas y los ingresos asociados quedaron anulados.</span></div>':''}<div class="form-grid"><div><span class="eyebrow">ESTADÍA${r.status==='pending'?' · <span style="color:#a46a00">ESPERANDO SEÑA</span>':''}</span><p><b>${dateLabel(r.checkin)} → ${dateLabel(r.checkout)}</b><br>${r.nights} noches · ${r.guests} huéspedes · ${esc(r.channel)}</p></div><div><span class="eyebrow">PAGOS</span><p>Total ${money(r.total, rCur(r))}${r.arsEquivalent?` <small class="muted">(≈ ${money(r.arsEquivalent)})</small>`:''}<br>Pagado ${money(cancelled?0:r.paid, rCur(r))}<br><b>Saldo ${money(balance, rCur(r))}</b></p></div>${r.bookingRef?`<div class="field full"><span class="eyebrow">BOOKING.COM</span><p>Reserva N° ${esc(r.bookingRef)}</p></div>`:''}${r.notes?`<div class="field full"><span class="eyebrow">NOTAS</span><p>${esc(r.notes)}</p></div>`:''}<div class="field full"><span class="eyebrow">DATOS DEL TITULAR</span><p>${esc(r.phone||'Sin teléfono')} · DNI ${esc(r.guestDni||'Sin informar')} · Patente ${esc(r.plate||'Sin informar')}<br>${esc(r.address||'')} ${r.companions?`<br>Acompañantes: ${esc(r.companions)}`:''}</p></div></div><div class="form-actions">${cancelled?`<button class="ghost-button danger" data-action="deleteReservation" data-id="${r.id}">Eliminar historial</button>`:`<button class="ghost-button" data-action="openForm">Formulario</button><button class="ghost-button" data-action="editReservation" data-id="${r.id}">Editar</button><button class="ghost-button danger" data-action="cancelReservation" data-id="${r.id}">Cancelar reserva</button>${r.status==='pending'?`<button class="primary-button" data-action="confirmDeposit" data-id="${r.id}">Registrar seña</button>`:''}${r.phone?`<button class="ghost-button" data-action="whatsappGuest" data-id="${r.id}">WhatsApp</button>`:''}<button class="ghost-button" data-action="tvShow" data-id="${r.id}">Mostrar en la tele</button><button class="ghost-button" data-action="tvClear">Quitar de la tele</button><button class="secondary-button" id="print-receipt">Comprobante</button>${balance>0&&r.status!=='pending'?`<button class="primary-button" id="collect-balance">Registrar saldo</button>`:''}`}</div>`);
+  openModal(`Reserva de ${esc(r.guest)}`, `${cancelled?'<div class="cancelled-banner"><b>Reserva cancelada</b><span>Las fechas fueron liberadas y los ingresos asociados quedaron anulados.</span></div>':''}<div class="form-grid"><div><span class="eyebrow">ESTADÍA${r.status==='pending'?' · <span style="color:#a46a00">ESPERANDO SEÑA</span>':''}</span><p><b>${dateLabel(r.checkin)} → ${dateLabel(r.checkout)}</b><br>${r.nights} noches · ${r.guests} huéspedes · ${esc(r.channel)}</p></div><div><span class="eyebrow">PAGOS</span><p>Total ${money(r.total, rCur(r))}${r.arsEquivalent?` <small class="muted">(≈ ${money(r.arsEquivalent)})</small>`:''}${isBookingUsd(r)?`<br><small class="muted">Tarifa ${money(bookingSplit(r.total).rate,'USD')} + impuesto ${money(bookingSplit(r.total).tax,'USD')}</small>`:''}<br>Pagado ${money(cancelled?0:r.paid, rCur(r))}<br><b>Saldo ${money(balance, rCur(r))}</b></p></div>${r.bookingRef?`<div class="field full"><span class="eyebrow">BOOKING.COM</span><p>Reserva N° ${esc(r.bookingRef)}</p></div>`:''}${r.notes?`<div class="field full"><span class="eyebrow">NOTAS</span><p>${esc(r.notes)}</p></div>`:''}<div class="field full"><span class="eyebrow">DATOS DEL TITULAR</span><p>${esc(r.phone||'Sin teléfono')} · DNI ${esc(r.guestDni||'Sin informar')} · Patente ${esc(r.plate||'Sin informar')}<br>${esc(r.address||'')} ${r.companions?`<br>Acompañantes: ${esc(r.companions)}`:''}</p></div></div><div class="form-actions">${cancelled?`<button class="ghost-button danger" data-action="deleteReservation" data-id="${r.id}">Eliminar historial</button>`:`<button class="ghost-button" data-action="openForm">Formulario</button><button class="ghost-button" data-action="editReservation" data-id="${r.id}">Editar</button><button class="ghost-button danger" data-action="cancelReservation" data-id="${r.id}">Cancelar reserva</button>${r.status==='pending'?`<button class="primary-button" data-action="confirmDeposit" data-id="${r.id}">Registrar seña</button>`:''}${r.phone?`<button class="ghost-button" data-action="whatsappGuest" data-id="${r.id}">WhatsApp</button>`:''}<button class="ghost-button" data-action="tvShow" data-id="${r.id}">Mostrar en la tele</button><button class="ghost-button" data-action="tvClear">Quitar de la tele</button><button class="secondary-button" id="print-receipt">Comprobante</button>${balance>0&&r.status!=='pending'?`<button class="primary-button" id="collect-balance">Registrar saldo</button>`:''}`}</div>`);
   bindModal(); const print=document.querySelector('#print-receipt');if(print)print.addEventListener('click',()=>printReceipt(r)); const collect=document.querySelector('#collect-balance'); if(collect) collect.addEventListener('click',()=>{r.paid=Number(r.total);state.movements.push({id:uid(),type:'income',label:`Saldo · ${r.guest}`,amount:balance,currency:rCur(r),date:todayISO(),reservationId:r.id});saveState('Saldo registrado');closeModal();render();});
 }
 
@@ -1330,7 +1328,7 @@ function assistantReply(text){
 function printReceipt(r){
   const cur = rCur(r);
   const isBk = isBookingUsd(r);
-  const split = isBk ? bookingSplit(r.total, r.tax) : { total: Number(r.total), tax: 0, rate: Number(r.total) };
+  const split = isBk ? bookingSplit(r.total) : { total: Number(r.total), tax: 0, rate: Number(r.total) };
   const subtotal = split.rate;
   const tax = split.tax;
   const grand = split.total;
