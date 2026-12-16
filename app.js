@@ -48,7 +48,7 @@ const defaultState = {
     gallery1Image: '../assets/jardin-flores.png', gallery1Caption: 'Jardín', gallery2Image: '../assets/altillo.png', gallery2Caption: 'Altillo matrimonial', gallery3Image: '../assets/asador.png', gallery3Caption: 'Asador', gallery4Image: '../assets/galeria.png', gallery4Caption: 'Galería', gallery5Image: '../assets/rincon.png', gallery5Caption: 'Rincones con historia',
     detailsImage: '../assets/cartel.png', detailsEyebrow: 'TODO LO NECESARIO', detailsTitle: 'Preparada para', detailsSubtitle: 'disfrutarla.',
     amenity1Title: 'Hasta 5 personas', amenity1Description: 'Una cama matrimonial y tres individuales.', amenity2Title: 'Cocina equipada', amenity2Description: 'Cocina a gas, heladera, microondas y vajilla completa.', amenity3Title: 'Amplia galería', amenity3Description: 'Un espacio exterior cómodo para comer y descansar.', amenity4Title: 'Jardín arbolado', amenity4Description: 'Sombra, flores y tranquilidad serrana.', amenity5Title: 'Calefacción', amenity5Description: 'Más confort para estadías frescas en las sierras.', amenity6Title: 'Alojamiento Airbnb privado', amenity6Description: 'Casa completa, independiente y sin compartir con otros huéspedes.',
-    rulesEyebrow: 'ANTES DE VENIR', rulesTitle: 'Información clara,', rulesSubtitle: 'estadías tranquilas.', rule1Value: '15:00', rule1Title: 'Ingreso', rule1Description: 'Check-in desde las 15 h, coordinado personalmente.', rule2Value: '11:00', rule2Title: 'Salida', rule2Description: 'Check-out hasta las 11 h.', rule3Value: '2+', rule3Title: 'Noches', rule3Description: 'Estadía mínima habitual de dos noches.', rule4Value: '50%', rule4Title: 'Seña', rule4Description: 'La reserva se confirma al recibir el 50%.', importantText: 'No incluye ropa blanca · No se permiten fiestas ni fumar dentro de la casa.',
+    rulesEyebrow: 'ANTES DE VENIR', rulesTitle: 'Información clara,', rulesSubtitle: 'estadías tranquilas.', rule1Value: '15:00', rule1Title: 'Ingreso', rule1Description: 'Check-in desde las 15 h, coordinado personalmente.', rule2Value: '10:00', rule2Title: 'Salida', rule2Description: 'Check-out hasta las 10 h. Si necesitás salir más tarde, consultanos.', rule3Value: '2+', rule3Title: 'Noches', rule3Description: 'Estadía mínima habitual de dos noches.', rule4Value: '50%', rule4Title: 'Seña', rule4Description: 'La reserva se confirma al recibir el 50%.', importantText: 'No incluye ropa blanca · No se permiten fiestas ni fumar dentro de la casa.',
     locationEyebrow: 'UBICACIÓN', locationTitle: 'Zona semicéntrica', locationSubtitle: 'de Alpa Corral.', locationDescription: 'Villa il Fanale se encuentra sobre calle Los Ligustros, en una zona semicéntrica de Alpa Corral: cerca del movimiento del pueblo, pero con la calma propia de una casa serrana.',
     locationMapQuery: 'Calle Los Ligustros, Alpa Corral, Córdoba', locationMapLink: 'https://maps.app.goo.gl/26wKytrGYrjpThU98',
     bookingEyebrow: 'TU PRÓXIMA ESCAPADA', bookingTitle: 'Consultá tus fechas.', bookingDescription: 'Completá los datos básicos. La solicitud no bloquea el calendario: te responderemos con disponibilidad y valor definitivo. La reserva queda confirmada únicamente con la seña.', bookingImage: '../assets/frente.png', footerLocation: 'Alpa Corral · Córdoba · Argentina',
@@ -69,7 +69,7 @@ const defaultState = {
     publicSiteUrl: 'https://villailfanale.github.io/villa-il-fanale-gestion/reservar/',
     metaUrl: 'https://business.facebook.com/latest/inbox/all',
     maxGuests: 5, singleNight: 100000, regularNight: 60000, highNight: 65000,
-    checkin: '15:00', checkout: '11:00', minNights: 2,
+    checkin: '15:00', checkout: '10:00', minNights: 2,
     formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLSfbWGtz_DiTdwsPFv2W6LooVp_pfW49D_LGwdw53VBbkxa3xg/viewform?usp=header'
   }
 };
@@ -117,14 +117,21 @@ function normalizeState(saved) {
     next.meta.autoTasksRemoved = true;
   }
   if (!next.meta.contentFix1) {
-    // Textos acordados: salida 11 h con posibilidad de extender y mascotas a consultar.
+    // Textos acordados: salida 10 h con posibilidad de extender y mascotas a consultar.
     Object.assign(next.publicContent, {
-      rule2Description: 'Check-out hasta las 11 h. Si necesitás salir más tarde, consultanos.',
+      rule2Description: 'Check-out hasta las 10 h. Si necesitás salir más tarde, consultanos.',
       importantText: 'Mascotas: consultar previamente · No incluye ropa blanca · No se permiten fiestas ni fumar dentro de la casa.'
     });
     if (/^Climatizacion$/i.test(next.publicContent.amenity5Title || '')) { next.publicContent.amenity5Title = 'Climatización'; next.publicContent.amenity5Description = 'Ventilación y calefacción.'; }
-    next.settings.checkout = '11:00';
+    next.settings.checkout = '10:00';
     next.meta.contentFix1 = true;
+  }
+  if (!next.meta.checkout10) {
+    // El check-out correcto es a las 10:00 (antes figuraba 11:00).
+    if (!next.settings.checkout || next.settings.checkout === '11:00') next.settings.checkout = '10:00';
+    if (!next.publicContent.rule2Value || next.publicContent.rule2Value === '11:00') next.publicContent.rule2Value = '10:00';
+    if (next.publicContent.rule2Description) next.publicContent.rule2Description = next.publicContent.rule2Description.replace(/\b11(:00)?\s*(h|hs)\b/g, (m, a, u) => `10${a||''} ${u}`);
+    next.meta.checkout10 = true;
   }
   if (!next.meta.contentFix2) {
     if (/consult/i.test(next.publicContent.bookingTitle || '')) next.publicContent.bookingTitle = 'Reservá directo.';
@@ -393,7 +400,7 @@ function agendaItems(days) {
   const today = todayISO(), limit = localISO(new Date(Date.now() + days * 86400000)); const items = [];
   activeReservations().forEach(r => {
     if (r.checkin >= today && r.checkin <= limit) items.push({ date: r.checkin, kind: 'in', title: `Llega ${esc(r.guest)}`, note: `${r.guests} huésped${Number(r.guests)===1?'':'es'} · ${r.nights} noche${r.nights===1?'':'s'}${r.status==='pending'?' · esperando seña':''}`, tag: esc(r.channel || 'Directa'), id: r.id });
-    if (r.checkout >= today && r.checkout <= limit) items.push({ date: r.checkout, kind: 'out', title: `Se va ${esc(r.guest)}`, note: `Salida hasta las ${esc(state.settings.checkout || '11:00')} h`, tag: 'Salida', id: r.id });
+    if (r.checkout >= today && r.checkout <= limit) items.push({ date: r.checkout, kind: 'out', title: `Se va ${esc(r.guest)}`, note: `Salida hasta las ${esc(state.settings.checkout || '10:00')} h`, tag: 'Salida', id: r.id });
   });
   Externals.unmatched().forEach(e => { if (e.start >= today && e.start <= limit) items.push({ date: e.start, kind: 'ext', title: `Reserva de ${esc(e.source)}`, note: 'Faltan los datos del huésped', tag: esc(e.source) }); });
   return items.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'out' ? -1 : 1));
