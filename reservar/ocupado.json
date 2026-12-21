@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T03:14:49.679Z",
+  "updatedAt": "2026-12-21T03:16:46.939Z",
   "ranges": [
     {
       "id": "mxn9ppdzu8ihq",
@@ -23,12 +23,6 @@
       "id": "mxt6xhr7y00k0",
       "start": "2027-01-04",
       "end": "2027-01-07",
-      "source": "Booking.com"
-    },
-    {
-      "id": "mxnlas9b2bfdh",
-      "start": "2027-01-11",
-      "end": "2027-01-14",
       "source": "Booking.com"
     },
     {
