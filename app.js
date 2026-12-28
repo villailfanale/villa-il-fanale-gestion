@@ -47,7 +47,7 @@ const defaultState = {
     spacesEyebrow: 'RECORRÉ VILLA IL FANALE', spacesTitle: 'Rincones que invitan', spacesSubtitle: 'a quedarse.', spacesDescription: 'La casa fue pensada para una estadía independiente y tranquila: cocina equipada, espacios amplios y un jardín para disfrutar la vida serrana.',
     gallery1Image: '../assets/jardin-flores.png', gallery1Caption: 'Jardín', gallery2Image: '../assets/altillo.png', gallery2Caption: 'Altillo matrimonial', gallery3Image: '../assets/asador.png', gallery3Caption: 'Asador', gallery4Image: '../assets/galeria.png', gallery4Caption: 'Galería', gallery5Image: '../assets/rincon.png', gallery5Caption: 'Rincones con historia',
     detailsImage: '../assets/cartel.png', detailsEyebrow: 'TODO LO NECESARIO', detailsTitle: 'Preparada para', detailsSubtitle: 'disfrutarla.',
-    amenity1Title: 'Hasta 5 personas', amenity1Description: 'Una cama matrimonial y tres individuales.', amenity2Title: 'Cocina equipada', amenity2Description: 'Cocina a gas, heladera, microondas y vajilla completa.', amenity3Title: 'Amplia galería', amenity3Description: 'Un espacio exterior cómodo para comer y descansar.', amenity4Title: 'Jardín arbolado', amenity4Description: 'Sombra, flores y tranquilidad serrana.', amenity5Title: 'Calefacción', amenity5Description: 'Más confort para estadías frescas en las sierras.', amenity6Title: 'Alojamiento Airbnb privado', amenity6Description: 'Casa completa, independiente y sin compartir con otros huéspedes.',
+    amenity1Title: 'Hasta 4 personas', amenity1Description: 'Una cama matrimonial y tres individuales.', amenity2Title: 'Cocina equipada', amenity2Description: 'Cocina a gas, heladera, microondas y vajilla completa.', amenity3Title: 'Amplia galería', amenity3Description: 'Un espacio exterior cómodo para comer y descansar.', amenity4Title: 'Jardín arbolado', amenity4Description: 'Sombra, flores y tranquilidad serrana.', amenity5Title: 'Calefacción', amenity5Description: 'Más confort para estadías frescas en las sierras.', amenity6Title: 'Alojamiento Airbnb privado', amenity6Description: 'Casa completa, independiente y sin compartir con otros huéspedes.',
     rulesEyebrow: 'ANTES DE VENIR', rulesTitle: 'Información clara,', rulesSubtitle: 'estadías tranquilas.', rule1Value: '15:00', rule1Title: 'Ingreso', rule1Description: 'Check-in desde las 15 h, coordinado personalmente.', rule2Value: '10:00', rule2Title: 'Salida', rule2Description: 'Check-out hasta las 10 h. Si necesitás salir más tarde, consultanos.', rule3Value: '2+', rule3Title: 'Noches', rule3Description: 'Estadía mínima habitual de dos noches.', rule4Value: '50%', rule4Title: 'Seña', rule4Description: 'La reserva se confirma al recibir el 50%.', importantText: 'No incluye ropa blanca · No se permiten fiestas ni fumar dentro de la casa.',
     locationEyebrow: 'UBICACIÓN', locationTitle: 'Zona semicéntrica', locationSubtitle: 'de Alpa Corral.', locationDescription: 'Villa il Fanale se encuentra sobre calle Los Ligustros, en una zona semicéntrica de Alpa Corral: cerca del movimiento del pueblo, pero con la calma propia de una casa serrana.',
     locationMapQuery: 'Calle Los Ligustros, Alpa Corral, Córdoba', locationMapLink: 'https://maps.app.goo.gl/26wKytrGYrjpThU98',
@@ -208,7 +208,25 @@ async function startApplication() {
   Externals.refresh(false);
   Availability.schedule();
   registerServiceWorker();
-  if (state.settings.bookingEndpoint && state.settings.bookingAdminKey) syncPublicRequests(true);
+  openRequestFromLink();
+}
+
+// Abre la solicitud indicada en el enlace del mail de aviso (?solicitud=WEB-…).
+async function openRequestFromLink() {
+  const wanted = new URLSearchParams(location.search).get('solicitud');
+  if (state.settings.bookingEndpoint && state.settings.bookingAdminKey) await syncPublicRequests(true);
+  if (!wanted) return;
+  history.replaceState(null, '', location.pathname);
+  reservationTab = 'proximas';
+  navigate('reservas');
+  const lead = state.leads.find(l => l.externalRequestId === wanted);
+  if (!lead) return toast('La solicitud todavía no aparece. Tocá “Buscar nuevas” en un minuto.');
+  setTimeout(() => {
+    const card = document.querySelector(`.request-card[data-lead="${lead.id}"]`);
+    if (!card) return toast(`La solicitud de ${lead.name} ya fue respondida o descartada.`);
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('highlight');
+  }, 150);
 }
 
 function renderAccessGate(message = '') {
@@ -443,7 +461,7 @@ function renderReservations() {
 function requestCard(l) {
   const available = checkAvailability(l.checkin, l.checkout);
   const total = Number(l.estimatedTotal || 0) || suggestPrice(l.checkin, l.checkout, l.nightly).total;
-  return `<article class="request-card ${available?'':'conflict'}">
+  return `<article class="request-card ${available?'':'conflict'}" data-lead="${l.id}">
     <div class="rc-head"><b>${esc(l.name)}</b><span class="pill ${l.status==='nueva'?'warn':'gray'}">${statusLabel(l.status)}</span></div>
     <p class="rc-dates">${dateLabel(l.checkin)} → ${dateLabel(l.checkout)}</p>
     <p class="muted">${nightCount(l.checkin,l.checkout)} noche${nightCount(l.checkin,l.checkout)===1?'':'s'} · ${l.guests} persona${Number(l.guests)===1?'':'s'} · ${esc(l.channel||'Web')}</p>
@@ -868,8 +886,8 @@ function showTokenHelp() {
 function logoutAdmin() { sessionStorage.removeItem(ADMIN_SESSION_KEY); location.reload(); }
 function postCopy(type) {
   const variants = {
-    escapada: `Un refugio con alma de sierra. 🌿\n\nVilla il Fanale es un loft amplio y totalmente equipado para hasta 5 personas, con jardín, galería y asador en una zona tranquila de Alpa Corral.\n\nUn lugar para bajar el ritmo, cocinar sin apuro y volver a escuchar el silencio.\n\nConsultas y reservas por WhatsApp: ${state.settings.phone}\n\n#AlpaCorral #SierrasDeCórdoba #VillaIlFanale #EscapadaSerrana`,
-    disponibilidad: `Hay fechas disponibles para una pausa en las sierras. ✨\n\nLoft serrano para hasta 5 personas, equipado para disfrutar en familia o con amigos. Estadía mínima de dos noches.\n\nEscribinos por WhatsApp para consultar disponibilidad: ${state.settings.phone}\n\n#AlpaCorral #TurismoCórdoba #VillaIlFanale`,
+    escapada: `Un refugio con alma de sierra. 🌿\n\nVilla il Fanale es un loft amplio y totalmente equipado para hasta 4 personas, con jardín, galería y asador en una zona tranquila de Alpa Corral.\n\nUn lugar para bajar el ritmo, cocinar sin apuro y volver a escuchar el silencio.\n\nConsultas y reservas por WhatsApp: ${state.settings.phone}\n\n#AlpaCorral #SierrasDeCórdoba #VillaIlFanale #EscapadaSerrana`,
+    disponibilidad: `Hay fechas disponibles para una pausa en las sierras. ✨\n\nLoft serrano para hasta 4 personas, equipado para disfrutar en familia o con amigos. Estadía mínima de dos noches.\n\nEscribinos por WhatsApp para consultar disponibilidad: ${state.settings.phone}\n\n#AlpaCorral #TurismoCórdoba #VillaIlFanale`,
     historia: `Desde 1981, este farol acompaña las historias de Villa il Fanale. 🏮\n\nMadera, jardín y esos rincones que conservan el encanto de las casas serranas. Hoy abrimos sus puertas para compartirla con quienes buscan descanso y naturaleza.\n\n#VillaIlFanale #LoftSerrano #AlpaCorral`
   }; return variants[type];
 }
@@ -1076,7 +1094,7 @@ function openReservationModal(lead=null, existing=null) {
   openModal(existing ? 'Editar reserva' : lead ? 'Confirmar reserva con seña' : 'Cargar reserva confirmada', `<form id="reservation-form"><div class="form-grid">
     ${field('Titular de la reserva','guest','text','Nombre y apellido',true,undefined,undefined,existing?.guest||lead?.name||'')}${field('Teléfono','phone','tel','358…',false,undefined,undefined,source.phone||'')}
     ${field('Ingreso','checkin','date','',true,undefined,undefined,source.checkin||'')}${field('Salida','checkout','date','',true,undefined,undefined,source.checkout||'')}
-    ${field('Cantidad de personas','guests','number','Máximo 5',true,'1','5',source.guests||'')}${selectField('Origen','channel',CHANNELS,null,source.channel||'Booking.com')}
+    ${field('Cantidad de personas','guests','number','Máximo 4',true,'1','4',source.guests||'')}${selectField('Origen','channel',CHANNELS,null,source.channel||'Booking.com')}
     <label class="field booking-only"><span>N° de reserva de Booking</span><input name="bookingRef" type="text" placeholder="Ej.: 6634934028" value="${esc(existing?.bookingRef||'')}"></label>
     ${selectField('Moneda','currency',['USD','ARS'],['Dólares (US$)','Pesos ($)'],existing ? rCur(existing) : 'USD')}
     <label class="field"><span>Precio total acordado<span class="booking-only usd-only"> (lo que paga el huésped, con impuesto)</span></span><input name="total" type="number" step="any" min="0" placeholder="Importe total" required value="${esc(existing?.total ?? suggestedTotal)}"><small class="booking-only usd-only muted" id="tax-breakdown"></small></label>

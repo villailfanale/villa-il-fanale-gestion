@@ -456,3 +456,4 @@ body.modal-open { overflow: hidden; }
 a.primary-button { display: inline-flex; align-items: center; text-decoration: none; padding: 11px 16px; border-radius: 12px; }
 
 .night-rate{display:block;max-width:100%;font-size:11px;padding:2px 4px;margin:2px 0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.night-rate:hover{text-decoration:underline}
+.request-card.highlight { border-color: #1e5424; box-shadow: 0 0 0 3px rgba(30,84,36,.25); }

@@ -25,7 +25,7 @@ let siteContent = {
     { id: 'gallery-5', image: '../assets/rincon.png', caption: 'Rincones con historia' }
   ],
   detailsImage: '../assets/cartel.png', detailsEyebrow: 'TODO LO NECESARIO', detailsTitle: 'Preparada para', detailsSubtitle: 'disfrutarla.',
-  amenity1Title: 'Hasta 5 personas', amenity1Description: 'Una cama matrimonial y tres individuales.', amenity2Title: 'Cocina equipada', amenity2Description: 'Cocina a gas, heladera, microondas y vajilla completa.', amenity3Title: 'Amplia galería', amenity3Description: 'Un espacio exterior cómodo para comer y descansar.', amenity4Title: 'Jardín arbolado', amenity4Description: 'Sombra, flores y tranquilidad serrana.', amenity5Title: 'Calefacción', amenity5Description: 'Más confort para estadías frescas en las sierras.', amenity6Title: 'Alojamiento Airbnb privado', amenity6Description: 'Casa completa, independiente y sin compartir con otros huéspedes.',
+  amenity1Title: 'Hasta 4 personas', amenity1Description: 'Una cama matrimonial y tres individuales.', amenity2Title: 'Cocina equipada', amenity2Description: 'Cocina a gas, heladera, microondas y vajilla completa.', amenity3Title: 'Amplia galería', amenity3Description: 'Un espacio exterior cómodo para comer y descansar.', amenity4Title: 'Jardín arbolado', amenity4Description: 'Sombra, flores y tranquilidad serrana.', amenity5Title: 'Calefacción', amenity5Description: 'Más confort para estadías frescas en las sierras.', amenity6Title: 'Alojamiento Airbnb privado', amenity6Description: 'Casa completa, independiente y sin compartir con otros huéspedes.',
   rulesEyebrow: 'ANTES DE VENIR', rulesTitle: 'Información clara,', rulesSubtitle: 'estadías tranquilas.', rule1Value: '15:00', rule1Title: 'Ingreso', rule1Description: 'Check-in desde las 15 h, coordinado personalmente.', rule2Value: '10:00', rule2Title: 'Salida', rule2Description: 'Check-out hasta las 10 h. Si necesitás salir más tarde, consultanos.', rule3Value: '2+', rule3Title: 'Noches', rule3Description: 'Estadía mínima obligatoria de dos noches.', rule4Value: '50%', rule4Title: 'Seña', rule4Description: 'La reserva se confirma al recibir el 50%.', importantText: 'No incluye ropa blanca · No se permiten fiestas ni fumar dentro de la casa.',
   locationEyebrow: 'UBICACIÓN', locationTitle: 'Zona semicéntrica', locationSubtitle: 'de Alpa Corral.', locationDescription: 'Villa il Fanale se encuentra sobre calle Los Ligustros, en una zona semicéntrica de Alpa Corral: cerca del movimiento del pueblo, pero con la calma propia de una casa serrana.', locationMapQuery: 'Calle Los Ligustros, Alpa Corral, Córdoba', locationMapLink: 'https://maps.app.goo.gl/26wKytrGYrjpThU98',
   bookingEyebrow: 'TU PRÓXIMA ESCAPADA', bookingTitle: 'Reservá directo.', bookingDescription: 'Completá los datos básicos. La solicitud no bloquea el calendario: te responderemos con disponibilidad y valor definitivo. La reserva queda confirmada únicamente con la seña.', bookingImage: '../assets/frente.png', footerLocation: 'Alpa Corral · Córdoba · Argentina',
@@ -172,6 +172,9 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   const submitButton = form.querySelector('button[type="submit"]');
   const values = Object.fromEntries(new FormData(form));
+  if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Comprobando disponibilidad…'; }
+  try { Booking.busy.clear(); Booking.loaded = false; await loadAvailability(); } catch {}
+  if (submitButton) { submitButton.disabled = false; submitButton.innerHTML = 'Enviar solicitud <span>→</span>'; }
   const validationError = validateRequest(values);
   const errorBox = document.querySelector('#form-error');
   if (validationError) { if (errorBox) { errorBox.textContent = validationError; errorBox.hidden = false; errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else alert(validationError); return; }
@@ -225,9 +228,10 @@ function validateRequest(values) {
   if (!values.name?.trim()) return 'Ingresá tu nombre y apellido.';
   if (!values.phone?.trim()) return 'Ingresá un WhatsApp de contacto.';
   const guests = Number(values.guests);
-  if (!Number.isInteger(guests) || guests < 1 || guests > 5) return 'La casa admite entre 1 y 5 huéspedes.';
+  if (!Number.isInteger(guests) || guests < 1 || guests > 4) return 'La casa admite hasta 4 huéspedes.';
   if (!values.checkin || !values.checkout || values.checkout <= values.checkin) return 'Elegí en el calendario el día de llegada y el de salida.';
   if (!(nightCount(values.checkin, values.checkout) >= 2)) return 'La estadía mínima es de dos noches.';
+  if (!Booking.loaded) return 'Estamos cargando la disponibilidad. Esperá un momento y volvé a intentar.';
   if (!rangeFree(values.checkin, values.checkout)) return 'Algunas de esas noches ya están ocupadas. Elegí otras fechas.';
   if (!values.accept) return 'Marcá la casilla de condiciones para continuar.';
   if ((values.message || '').length > MAX_MESSAGE_LENGTH) return `El comentario puede tener hasta ${MAX_MESSAGE_LENGTH} caracteres.`;
