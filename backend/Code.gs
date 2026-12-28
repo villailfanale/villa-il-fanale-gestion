@@ -3,6 +3,8 @@ const HEADERS = ['id','createdAt','name','phone','guests','checkin','checkout','
 const MAX_MESSAGE_LENGTH = 500;
 const MIN_FORM_SECONDS = 2;
 const MAX_GUESTS = 4;
+// Hoja "Solicitudes Villa il Fanale" en la cuenta villailfanale@gmail.com.
+const SHEET_ID = '1jyHGv7x-uOVZJb2F5VmUQpyVdrks7irL4utxwihFOpo';
 const NOTIFY_DEFAULT = 'juanleonflesca@gmail.com';
 const ADMIN_URL = 'https://villailfanale.github.io/villa-il-fanale-gestion/';
 const AVAILABILITY_FILES = [
@@ -34,7 +36,7 @@ function doGet(e) {
 }
 
 function getSheet_() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const spreadsheet = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
   let sheet = spreadsheet.getSheetByName(SHEET_NAME);
   if (!sheet) {
     sheet = spreadsheet.insertSheet(SHEET_NAME);
