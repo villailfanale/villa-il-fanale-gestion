@@ -176,7 +176,7 @@ const navItems = [
   ['inicio','⌂','Inicio'], ['reservas','◉','Reservas'], ['calendario','▦','Calendario'],
   ['finanzas','$','Ingresos'], ['pagina','✎','Página web'], ['conexiones','⚙','Ajustes']
 ];
-const navSecondary = [['tareas','✓','Tareas'], ['inventario','◇','Inventario'], ['contenido','✦','Publicaciones'], ['asistente','✺','Asistente']];
+const navSecondary = [];
 const mobileItems = navItems.filter(item => ['inicio','reservas','calendario','pagina','conexiones'].includes(item[0]));
 const meta = {
   inicio: ['HOY EN LA VILLA', () => greeting()], consultas: ['RESERVAS Y SOLICITUDES', 'Reservas'], reservas: ['RESERVAS Y SOLICITUDES', 'Reservas'],
@@ -257,7 +257,7 @@ window.addEventListener('beforeinstallprompt', event => {
 });
 
 function renderNav() {
-  document.querySelector('#desktop-nav').innerHTML = navItems.map(navButton).join('') + `<details class="nav-more" ${navSecondary.some(i=>i[0]===route)?'open':''}><summary>Más herramientas</summary>${navSecondary.map(navButton).join('')}</details>`;
+  document.querySelector('#desktop-nav').innerHTML = navItems.map(navButton).join('');
   document.querySelector('#mobile-nav').innerHTML = mobileItems.map(navButton).join('');
   document.querySelectorAll('[data-route]').forEach(el => el.addEventListener('click', () => navigate(el.dataset.route)));
 }
@@ -330,7 +330,7 @@ function handleAction(action, id) {
     newLead: openLeadModal, newReservation: openReservationModal, newBlock: openBlockModal,
     convert: () => openReservationModal(state.leads.find(x => x.id === id)),
     whatsapp: () => openWhatsApp(id), deleteLead: () => deleteLead(id),
-    details: () => openReservationDetails(id), editReservation: () => openReservationModal(null, state.reservations.find(x => x.id === id)),
+    details: () => openReservationDetails(id), depositMail: () => prepareDepositMail(id), editReservation: () => openReservationModal(null, state.reservations.find(x => x.id === id)),
     cancelReservation: () => openCancelReservationModal(id), deleteReservation: () => deleteReservation(id),
     tvShow: () => mostrarEnTv(id), tvClear: () => quitarDeTv(),
     addTask: openTaskModal,
@@ -486,13 +486,29 @@ function renderCalendar() {
   </section>
   <section class="content-grid"><div class="card"><div class="card-header"><div><span class="eyebrow">ESTE Y LOS PRÓXIMOS MESES</span><h2>Próximas estadías</h2></div><button class="ghost-button" data-route-go="reservas">Ver todas</button></div>${activeReservations().filter(r=>r.checkout>=todayISO()).length?`<div class="list">${activeReservations().filter(r=>r.checkout>=todayISO()).sort((a,b)=>a.checkin.localeCompare(b.checkin)).map(reservationRow).join('')}</div>`:empty('▦','Calendario despejado','No hay reservas próximas.')}</div><div class="card"><span class="eyebrow">BOOKING.COM Y AIRBNB</span><h2>Sincronización</h2><p class="muted">${Object.keys(Externals.sources).length ? `Conectado: ${Object.entries(Externals.sources).map(([k,v])=>`${k} ${v==='ok'?'✓':'(error)'}`).join(' · ')}. Las fechas de las plataformas aparecen en el calendario con borde punteado hasta que completes los datos.` : 'Todavía no conectaste Booking ni Airbnb. Se hace una sola vez desde Ajustes y después se actualiza solo cada 30 minutos.'}</p><div class="row-actions" style="justify-content:flex-start"><button data-action="syncCalendars">Actualizar ahora</button><button class="ghost-button" data-route-go="conexiones">Ajustes</button></div></div></section>`;
 }
+function calendarStays() {
+  const stays = activeReservations().map(r => ({ start: r.checkin, end: r.checkout, cls: `${channelClass(r.channel)} ${r.status==='pending'?'pending':''}`, label: esc(r.guest), title: `${esc(r.guest)} · ${esc(r.channel||'Directa')}`, action: 'details', id: r.id }));
+  Externals.unmatched().forEach(e => stays.push({ start: e.start, end: e.end, cls: `ext ${channelClass(e.source)}`, label: `${esc(e.source)} · completar`, title: `${esc(e.source)} · completar datos`, action: 'completeExternal', id: esc(e.uid) }));
+  return stays;
+}
+// Barras al estilo Booking/Airbnb: el día de llegada se pinta desde la mitad y el de salida hasta la mitad.
+function calendarLane(iso, weekStart) {
+  const stays = calendarStays();
+  const morning = stays.find(x => x.start < iso && iso <= x.end);
+  const night = stays.find(x => x.start <= iso && iso < x.end);
+  if (!morning && !night) return '';
+  const seg = (x, part) => {
+    const text = part === 'in' || weekStart || (part === 'out' && !night) ? x.label : '';
+    return `<button class="lane-seg ${part} ${x.cls}" data-action="${x.action}" data-id="${x.id}" title="${x.title}">${text || '&nbsp;'}</button>`;
+  };
+  if (morning && night && morning === night) return `<div class="cal-lane">${seg(night,'full')}</div>`;
+  return `<div class="cal-lane">${morning ? seg(morning,'out') : '<span class="lane-gap"></span>'}${night ? seg(night,'in') : '<span class="lane-gap"></span>'}</div>`;
+}
 function calendarDay(d, shownMonth) {
   const iso = localISO(d); const events = []; const weekStart = (d.getDay() + 6) % 7 === 0;
-  activeReservations().forEach(r => { if (iso >= r.checkin && iso < r.checkout) { const first = iso === r.checkin, last = plusDay(iso) === r.checkout; events.push(`<button class="calendar-event bar ${channelClass(r.channel)} ${r.status==='pending'?'pending':''} ${first?'bar-start':''} ${last?'bar-end':''}" data-action="details" data-id="${r.id}" title="${esc(r.guest)} · ${esc(r.channel||'Directa')}">${first || weekStart ? esc(r.guest) : '&nbsp;'}</button>`); } });
-  Externals.unmatched().forEach(e => { if (iso >= e.start && iso < e.end) { const first = iso === e.start, last = plusDay(iso) === e.end; events.push(`<button class="calendar-event bar ext ${channelClass(e.source)} ${first?'bar-start':''} ${last?'bar-end':''}" data-action="completeExternal" data-id="${esc(e.uid)}" title="${esc(e.source)} · completar datos">${first || weekStart ? `${esc(e.source)} · completar` : '&nbsp;'}</button>`); } });
   state.blocks.forEach(b => { if (iso >= b.start && iso <= b.end) events.push(`<div class="calendar-event blocked">Bloqueado</div>`); });
   const holiday = state.holidays.find(h => h.fecha === iso || h.date === iso); if (holiday) events.push(`<div class="calendar-event blocked">${esc(holiday.nombre || holiday.localName)}</div>`);
-  return `<div class="day ${d.getMonth()!==shownMonth?'outside':''} ${iso===todayISO()?'today':''}"><span class="day-number">${d.getDate()}</span><button class="night-rate" data-action="editNightRate" data-id="${iso}" title="Editar tarifa de esta noche">${money(calendarNightRate(iso))}${state.nightlyRates?.[iso] ? " *" : ""}</button>${events.slice(0,3).join('')}</div>`;
+  return `<div class="day ${d.getMonth()!==shownMonth?'outside':''} ${iso===todayISO()?'today':''}"><span class="day-number">${d.getDate()}</span><button class="night-rate" data-action="editNightRate" data-id="${iso}" title="Editar tarifa de esta noche">${money(calendarNightRate(iso))}${state.nightlyRates?.[iso] ? " *" : ""}</button>${calendarLane(iso, weekStart)}${events.slice(0,2).join('')}</div>`;
 }
 function calendarNightRate(iso) {
   return Number(state.nightlyRates?.[iso]) || ([10,11,0,1].includes(new Date(iso+'T12:00:00').getMonth()) ? Number(state.settings.highNight) : Number(state.settings.regularNight));
@@ -955,7 +971,7 @@ function renderConnections() {
       <input type="file" id="backup-file" accept="application/json,.json" hidden>
     </div>
   </section>
-  <section class="card more-tools"><span class="eyebrow">MÁS HERRAMIENTAS</span><div class="row-actions">${navSecondary.map(([k,,l]) => `<button class="ghost-button" data-route-go="${k}">${l}</button>`).join('')}</div></section>`;
+`;
 }
 
 function connectionCard(icon,title,status,tone,body,actions) {
@@ -1103,7 +1119,7 @@ function openReservationModal(lead=null, existing=null) {
     <label class="field usd-only"><span>Equivalente en pesos (opcional)</span><input name="arsEquivalent" type="number" step="any" min="0" placeholder="Ej.: 201000" value="${esc(existing?.arsEquivalent||'')}"></label>
     ${field('Depósito de garantía','guarantee','number','Opcional, lo definís vos',false,undefined,undefined,existing?.guarantee||'')}${field('Patente','plate','text','Opcional',false,undefined,undefined,existing?.plate||'')}
     ${field('DNI del titular','guestDni','text','Dato opcional',false,undefined,undefined,existing?.guestDni||'')}${field('Fecha de nacimiento','birthdate','date','',false,undefined,undefined,existing?.birthdate||'')}
-    ${field('Contacto de emergencia','emergencyPhone','tel','Dato opcional',false,undefined,undefined,existing?.emergencyPhone||'')}${field('Correo electrónico','email','email','Dato opcional',false,undefined,undefined,existing?.email||'')}
+    ${field('Contacto de emergencia','emergencyPhone','tel','Dato opcional',false,undefined,undefined,existing?.emergencyPhone||'')}${field('Correo electrónico','email','email','Dato opcional',false,undefined,undefined,existing?.email||'')}${field('Código de la caja de llaves','lockCode','text','Se genera solo si lo dejás vacío',false,undefined,undefined,existing?.lockCode||'')}
     ${field('Ciudad y domicilio','address','text','Dato opcional',false,undefined,undefined,existing?.address||'')}${field('Acompañantes','companions','text','Nombres separados por coma',false,undefined,undefined,existing?.companions||'')}
     ${textareaField('Notas','notes','Datos importantes de la estadía',existing?.notes||'')}
     ${existing?'':'<label class="checkline field full"><input type="checkbox" name="depositConfirmed" required> Confirmo la reserva y que estas fechas deben bloquearse.</label>'}
@@ -1132,7 +1148,7 @@ function openReservationModal(lead=null, existing=null) {
   form.elements.arsEquivalent.addEventListener('input', () => linkRate('ars'));
   form.elements.exchangeRate.addEventListener('input', () => linkRate('rate'));
   form.elements.total.addEventListener('input', () => linkRate('total'));
-  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.tax=''; data.taxIncluded=true; delete data.depositConfirmed;
+  form.addEventListener('submit',event=>{ event.preventDefault(); const data=Object.fromEntries(new FormData(form)); if(!validDates(data.checkin,data.checkout)) return toast('Revisá las fechas'); if(!checkAvailability(data.checkin,data.checkout,existing?.id)) return toast('Esas fechas ya están ocupadas o bloqueadas'); data.guests=Number(data.guests); data.total=Number(data.total); data.paid=Number(data.paid||0); data.guarantee=Number(data.guarantee||0); data.nights=nightCount(data.checkin,data.checkout); data.currency=data.currency==='USD'?'USD':'ARS'; data.exchangeRate=data.currency==='USD'?Number(data.exchangeRate||0):0; data.arsEquivalent=data.currency==='USD'?Number(data.arsEquivalent||0):0; if(data.channel!=='Booking.com') data.bookingRef=''; data.lockCode=String(data.lockCode||'').trim()||existing?.lockCode||makeLockCode(data); data.tax=''; data.taxIncluded=true; delete data.depositConfirmed;
     if(data.paid>data.total) return toast('El pago recibido no puede superar el total');
     if(existing){
       existing=state.reservations.find(x=>x.id===existing.id)||existing;
@@ -1185,7 +1201,7 @@ function quitarDeTv(){
 
 function openReservationDetails(id) {
   const r=state.reservations.find(x=>x.id===id); if(!r)return; const cancelled=r.status==='cancelled'; const balance=cancelled?0:Number(r.total)-Number(r.paid||0);
-  openModal(`Reserva de ${esc(r.guest)}`, `${cancelled?'<div class="cancelled-banner"><b>Reserva cancelada</b><span>Las fechas fueron liberadas y los ingresos asociados quedaron anulados.</span></div>':''}<div class="form-grid"><div><span class="eyebrow">ESTADÍA${r.status==='pending'?' · <span style="color:#a46a00">ESPERANDO SEÑA</span>':''}</span><p><b>${dateLabel(r.checkin)} → ${dateLabel(r.checkout)}</b><br>${r.nights} noches · ${r.guests} huéspedes · ${esc(r.channel)}</p></div><div><span class="eyebrow">PAGOS</span><p>Total ${money(r.total, rCur(r))}${r.arsEquivalent?` <small class="muted">(≈ ${money(r.arsEquivalent)})</small>`:''}${isBookingUsd(r)?`<br><small class="muted">Tarifa ${money(bookingSplit(r.total).rate,'USD')} + impuesto ${money(bookingSplit(r.total).tax,'USD')}</small>`:''}<br>Pagado ${money(cancelled?0:r.paid, rCur(r))}<br><b>Saldo ${money(balance, rCur(r))}</b></p></div>${r.bookingRef?`<div class="field full"><span class="eyebrow">BOOKING.COM</span><p>Reserva N° ${esc(r.bookingRef)}</p></div>`:''}${r.notes?`<div class="field full"><span class="eyebrow">NOTAS</span><p>${esc(r.notes)}</p></div>`:''}<div class="field full"><span class="eyebrow">DATOS DEL TITULAR</span><p>${esc(r.phone||'Sin teléfono')} · DNI ${esc(r.guestDni||'Sin informar')} · Patente ${esc(r.plate||'Sin informar')}<br>${esc(r.address||'')} ${r.companions?`<br>Acompañantes: ${esc(r.companions)}`:''}</p></div></div><div class="form-actions">${cancelled?`<button class="ghost-button danger" data-action="deleteReservation" data-id="${r.id}">Eliminar historial</button>`:`<button class="ghost-button" data-action="openForm">Formulario</button><button class="ghost-button" data-action="editReservation" data-id="${r.id}">Editar</button><button class="ghost-button danger" data-action="cancelReservation" data-id="${r.id}">Cancelar reserva</button>${r.status==='pending'?`<button class="primary-button" data-action="confirmDeposit" data-id="${r.id}">Registrar seña</button>`:''}${r.phone?`<button class="ghost-button" data-action="whatsappGuest" data-id="${r.id}">WhatsApp</button>`:''}<button class="ghost-button" data-action="tvShow" data-id="${r.id}">Mostrar en la tele</button><button class="ghost-button" data-action="tvClear">Quitar de la tele</button><button class="secondary-button" id="print-receipt">Comprobante</button>${balance>0&&r.status!=='pending'?`<button class="primary-button" id="collect-balance">Registrar saldo</button>`:''}`}</div>`);
+  openModal(`Reserva de ${esc(r.guest)}`, `${cancelled?'<div class="cancelled-banner"><b>Reserva cancelada</b><span>Las fechas fueron liberadas y los ingresos asociados quedaron anulados.</span></div>':''}<div class="form-grid"><div><span class="eyebrow">ESTADÍA${r.status==='pending'?' · <span style="color:#a46a00">ESPERANDO SEÑA</span>':''}</span><p><b>${dateLabel(r.checkin)} → ${dateLabel(r.checkout)}</b><br>${r.nights} noches · ${r.guests} huéspedes · ${esc(r.channel)}</p></div><div><span class="eyebrow">PAGOS</span><p>Total ${money(r.total, rCur(r))}${r.arsEquivalent?` <small class="muted">(≈ ${money(r.arsEquivalent)})</small>`:''}${isBookingUsd(r)?`<br><small class="muted">Tarifa ${money(bookingSplit(r.total).rate,'USD')} + impuesto ${money(bookingSplit(r.total).tax,'USD')}</small>`:''}<br>Pagado ${money(cancelled?0:r.paid, rCur(r))}<br><b>Saldo ${money(balance, rCur(r))}</b></p></div>${r.bookingRef?`<div class="field full"><span class="eyebrow">BOOKING.COM</span><p>Reserva N° ${esc(r.bookingRef)}</p></div>`:''}<div class="field full lock-box"><span class="eyebrow">CÓDIGO DE LA CAJA DE LLAVES · PRIVADO</span><p><b class="lock-code">${esc(r.lockCode || ensureLockCode(r))}</b><br><small class="muted">Se lo mandás al huésped cuando paga. No lo compartas antes.</small></p></div>${r.notes?`<div class="field full"><span class="eyebrow">NOTAS</span><p>${esc(r.notes)}</p></div>`:''}<div class="field full"><span class="eyebrow">DATOS DEL TITULAR</span><p>${esc(r.phone||'Sin teléfono')} · DNI ${esc(r.guestDni||'Sin informar')} · Patente ${esc(r.plate||'Sin informar')}<br>${esc(r.address||'')} ${r.companions?`<br>Acompañantes: ${esc(r.companions)}`:''}</p></div></div><div class="form-actions">${cancelled?`<button class="ghost-button danger" data-action="deleteReservation" data-id="${r.id}">Eliminar historial</button>`:`<button class="ghost-button" data-action="openForm">Formulario</button><button class="ghost-button" data-action="editReservation" data-id="${r.id}">Editar</button><button class="ghost-button danger" data-action="cancelReservation" data-id="${r.id}">Cancelar reserva</button>${r.status==='pending'?`<button class="primary-button" data-action="confirmDeposit" data-id="${r.id}">Registrar seña</button>`:''}${r.phone?`<button class="ghost-button" data-action="whatsappGuest" data-id="${r.id}">WhatsApp</button>`:''}${r.email?`<button class="ghost-button" data-action="depositMail" data-id="${r.id}">Mail de seña</button>`:''}<button class="ghost-button" data-action="tvShow" data-id="${r.id}">Mostrar en la tele</button><button class="ghost-button" data-action="tvClear">Quitar de la tele</button><button class="secondary-button" id="print-receipt">Comprobante</button>${balance>0&&r.status!=='pending'?`<button class="primary-button" id="collect-balance">Registrar saldo</button>`:''}`}</div>`);
   bindModal(); const print=document.querySelector('#print-receipt');if(print)print.addEventListener('click',()=>printReceipt(r)); const collect=document.querySelector('#collect-balance'); if(collect) collect.addEventListener('click',()=>{r.paid=Number(r.total);state.movements.push({id:uid(),type:'income',label:`Saldo · ${r.guest}`,amount:balance,currency:rCur(r),date:todayISO(),reservationId:r.id});saveState('Saldo registrado');closeModal();render();});
 }
 
@@ -1807,3 +1823,69 @@ const Cloud = (() => {
 })();
 
 init();
+
+
+// ---- Código de la caja de llaves ----
+function makeLockCode(r) {
+  const digits = String(r.bookingRef || '').replace(/\D/g, '');
+  if (r.channel === 'Booking.com' && digits.length >= 4) return digits.slice(-4);
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+function ensureLockCode(r) {
+  if (!r.lockCode) { r.lockCode = makeLockCode(r); saveState(); }
+  return r.lockCode;
+}
+
+// ---- Mail de seña (plantilla de Booking) ----
+function prepareDepositMail(id) {
+  const r = state.reservations.find(x => x.id === id); if (!r || !r.email) return toast('La reserva no tiene correo');
+  const usd = rCur(r) === 'USD';
+  const rate = Number(r.exchangeRate) || (r.arsEquivalent && r.total ? r.arsEquivalent / r.total : 0);
+  const fmtU = v => 'US$' + Number(v).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtA = v => '$' + (Math.round(v / 100) * 100).toLocaleString('es-AR');
+  const amount = v => usd ? `${fmtU(v)}${rate ? ` (≈ ${fmtA(v * rate)} ARS)` : ''}` : '$' + Math.round(v).toLocaleString('es-AR');
+  const half = Math.round(Number(r.total) * 50) / 100;
+  const firstName = String(r.guest || '').trim().split(/\s+/)[0] || '';
+  const name = firstName ? firstName.charAt(0).toUpperCase() + firstName.slice(1).toLowerCase() : '';
+  const long = v => { const t = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${v}T12:00:00`)).replace(',', ''); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const inTime = state.settings.checkin || '15:00', outTime = state.settings.checkout || '10:00';
+  const ref = r.bookingRef || '';
+  const row = (k, v) => `<tr><td style="padding:6px 12px 6px 0;color:#6b6b6b;font-size:14px;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:6px 0;font-size:14px;font-weight:600">${v}</td></tr>`;
+  const html = `<div style="max-width:600px;line-height:1.55;font-size:15px;font-family:Helvetica,Arial,sans-serif;color:#222">
+<div style="text-align:center;padding:18px 0 10px"><img src="${new URL('assets/farol.png', location.href).href}" alt="Villa il Fanale" width="70"></div>
+<div style="background:#2f4a3a;color:#fff;text-align:center;padding:14px 10px;font-size:18px;letter-spacing:2px;font-family:Georgia,serif">CONFIRMACIÓN DE RESERVA</div>
+<p style="margin-top:22px">Hola, ${esc(name)}:</p>
+<p>Muchas gracias por elegir <b>Villa il Fanale</b>. Le compartimos el detalle de su reserva:</p>
+<table style="border-collapse:collapse;margin:10px 0 18px">
+${ref ? row('N.º de reserva', esc(ref)) : ''}
+${row('Check-in', `${long(r.checkin)}, a partir de las ${esc(inTime)} hs`)}
+${row('Check-out', `${long(r.checkout)}, hasta las ${esc(outTime)} hs`)}
+${row('Estadía', `${r.nights} noche${r.nights == 1 ? '' : 's'}`)}
+${row('Huéspedes', `${r.guests} persona${r.guests == 1 ? '' : 's'}`)}
+${row('Alojamiento', 'Villa il Fanale – Loft Serrano (uso exclusivo)')}
+${row('Dirección', 'Los Ligustros 49, Alpa Corral, Córdoba')}
+${row('Total de la estadía', amount(Number(r.total)))}
+</table>
+<div style="border-left:4px solid #2f4a3a;background:#f3f6f4;padding:14px 16px;margin:0 0 18px">
+<p style="margin:0 0 8px;color:#2f4a3a;font-weight:bold">Seña para dejar la reserva firme</p>
+<p style="margin:0 0 8px">Tal como está estipulado en la descripción del anuncio, para dejar aseguradas sus fechas se solicita una seña del <b>50% del valor total: ${amount(half)}</b>. El saldo restante, ${amount(Number(r.total) - half)}, se abona al momento del ingreso.</p>
+${usd ? `<p style="margin:0">La tarifa está expresada en dólares. Los montos en pesos son aproximados, según la cotización de Booking del día en que realizó la reserva; al abonar la seña se le respeta ese valor en pesos.</p>` : ''}
+</div>
+<p style="margin-bottom:6px"><b>Datos para la transferencia:</b><br>Alias: ${esc(state.settings.payAlias || 'VILLAFANALE')}<br>Titular: ${esc(state.settings.payHolder || 'Juan León Flesca')}<br>Entidad Bancaria: ${esc(state.settings.payBank || 'Naranja X')}</p>
+<p>Una vez realizada la transferencia, le pedimos que nos envíe el comprobante por WhatsApp al +54 9 358 484-9524 o respondiendo este correo.</p>
+<p style="margin-bottom:6px"><b>La casa incluye:</b></p>
+<ul style="margin-top:0;padding-left:20px"><li>Casa privada de uso exclusivo, hasta 4 personas</li><li>Cama matrimonial en altillo + 3 camas individuales en planta baja</li><li>Cocina equipada y baño propio</li><li>Jardín propio, amplia galería y parrilla</li><li>Estacionamiento cubierto</li><li>Wi-Fi y Smart TV con servicios de streaming pagos</li><li>Climatización: sistema de ventilación con 2 ventiladores de techo y ventilador portátil</li><li>A 400 m del acceso al río</li></ul>
+<p style="margin-bottom:6px"><b>Para tener en cuenta:</b></p>
+<ul style="margin-top:0;padding-left:20px"><li><b><i>No se incluye ropa blanca (sábanas ni toallas)</i></b>. Sí contamos con almohadas, frazadas y acolchados.</li><li>No se admiten mascotas.</li></ul>
+<p><b>Le pedimos por favor que nos responda a la brevedad. De no recibir respuesta, la reserva quedará cancelada.</b></p>
+<p>Ante cualquier consulta, quedamos a su disposición. ¡Los esperamos!</p>
+<p>Saludos cordiales,<br><b>León Flesca</b><br>Anfitrión · Villa il Fanale – Loft Serrano<br>WhatsApp: +54 9 358 484-9524<br>Instagram: @villailfanale</p>
+<div style="border-top:1px solid #ddd;margin-top:14px;padding-top:10px;text-align:center;font-size:12px;color:#888">Villa il Fanale · Loft Serrano · Alpa Corral, Córdoba</div></div>`;
+  const subject = `Confirmación de reserva${ref ? ` N.º ${ref}` : ''} – Villa il Fanale, Loft Serrano`;
+  const plain = html.replace(/<(br|\/p|\/tr|\/li|\/div)>/g, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const compose = `https://mail.google.com/mail/?authuser=villailfanale@gmail.com&view=cm&fs=1&to=${encodeURIComponent(r.email)}&su=${encodeURIComponent(subject)}`;
+  const go = () => { window.open(compose, '_blank'); toast('Mail copiado: en Gmail tocá el cuerpo y pegá (⌘V)'); };
+  try {
+    navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]).then(go, () => { navigator.clipboard.writeText(plain).finally(go); });
+  } catch { go(); }
+}
